@@ -23,8 +23,11 @@ class JobProgress:
     status: str = "pending"  # pending, downloading, extracting, analyzing, refining, done, error
     progress: float = 0.0  # 0-100
     message: str = ""
-    results: list[MatchResult] = field(default_factory=list)
+    results: list[dict] = field(default_factory=list)
     error: str = ""
+    unlocked: bool = False
+    video_path: str = ""
+    work_dir: str = ""
 
 
 # Global job store (in-memory, fine for single-server MVP)
@@ -219,6 +222,48 @@ def merge_nearby_matches(matches: list[MatchResult], gap_sec: float = 4.0) -> li
     return segments
 
 
+def generate_blurred_thumbnail(src_path: str, dst_path: str):
+    """Create a heavily blurred version of a thumbnail for the free tier."""
+    img = cv2.imread(src_path)
+    if img is None:
+        return
+    # Heavy gaussian blur — enough to obscure details but show shape/color
+    blurred = cv2.GaussianBlur(img, (71, 71), 30)
+    cv2.imwrite(dst_path, blurred)
+
+
+def cut_clips(video_path: str, segments: list[dict], output_dir: str) -> list[str]:
+    """Cut video clips for each segment using ffmpeg. Returns list of clip paths."""
+    clips_dir = os.path.join(output_dir, "clips")
+    os.makedirs(clips_dir, exist_ok=True)
+
+    clip_paths = []
+    for i, seg in enumerate(segments):
+        clip_path = os.path.join(clips_dir, f"clip_{i + 1:02d}.mp4")
+        cmd = [
+            "ffmpeg", "-i", video_path,
+            "-ss", str(seg["start"]),
+            "-to", str(seg["end"]),
+            "-c", "copy",
+            "-y", "-loglevel", "error",
+            clip_path,
+        ]
+        subprocess.run(cmd, capture_output=True, text=True, timeout=120)
+        if os.path.exists(clip_path):
+            clip_paths.append(clip_path)
+
+    return clip_paths
+
+
+def create_clips_zip(clip_paths: list[str], output_path: str) -> str:
+    """Bundle clips into a ZIP file."""
+    import zipfile
+    with zipfile.ZipFile(output_path, "w", zipfile.ZIP_DEFLATED) as zf:
+        for path in clip_paths:
+            zf.write(path, os.path.basename(path))
+    return output_path
+
+
 def run_pipeline(job_id: str, photo_path: str, youtube_url: str, work_dir: str):
     """Full pipeline: download → extract → detect → match → merge."""
     try:
@@ -226,6 +271,10 @@ def run_pipeline(job_id: str, photo_path: str, youtube_url: str, work_dir: str):
         jobs[job_id].status = "downloading"
         jobs[job_id].progress = 0
         video_path = download_video(youtube_url, work_dir, job_id)
+
+        # Store video path and work dir for later clip cutting
+        jobs[job_id].video_path = video_path
+        jobs[job_id].work_dir = work_dir
 
         # Step 2: Extract frames (coarse: 1 frame every 2 sec)
         jobs[job_id].status = "extracting"
@@ -244,9 +293,18 @@ def run_pipeline(job_id: str, photo_path: str, youtube_url: str, work_dir: str):
         # Step 5: Merge nearby matches into segments
         segments = merge_nearby_matches(matches)
 
-        # Convert thumbnail paths to relative URLs
-        for seg in segments:
-            seg["thumbnail"] = "/" + os.path.relpath(seg["thumbnail"], work_dir)
+        # Step 6: Generate blurred thumbnails for free tier
+        blurred_dir = os.path.join(work_dir, "blurred")
+        os.makedirs(blurred_dir, exist_ok=True)
+
+        for i, seg in enumerate(segments):
+            original_thumb = seg["thumbnail"]
+            blurred_path = os.path.join(blurred_dir, f"blurred_{i:03d}.jpg")
+            generate_blurred_thumbnail(original_thumb, blurred_path)
+
+            # Store both paths as relative URLs
+            seg["thumbnail"] = "/" + os.path.relpath(original_thumb, work_dir)
+            seg["blurred_thumbnail"] = "/" + os.path.relpath(blurred_path, work_dir)
 
         jobs[job_id].status = "done"
         jobs[job_id].progress = 100

@@ -14,7 +14,7 @@ from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from starlette.requests import Request
 
-from app.pipeline import JobProgress, jobs, run_pipeline
+from app.pipeline import JobProgress, jobs, run_pipeline, cut_clips, create_clips_zip
 
 app = FastAPI(title="YouTube Face Finder")
 
@@ -75,7 +75,7 @@ async def start_scan(
 
 @app.get("/api/status/{job_id}")
 async def get_status(job_id: str):
-    """Poll job status."""
+    """Poll job status. Returns blurred data unless unlocked."""
     if job_id not in jobs:
         return JSONResponse({"error": "Job not found"}, status_code=404)
 
@@ -84,10 +84,27 @@ async def get_status(job_id: str):
         "status": job.status,
         "progress": job.progress,
         "message": job.message,
+        "unlocked": job.unlocked,
     }
 
     if job.status == "done":
-        response["segments"] = job.results
+        if job.unlocked:
+            # Full access — real timestamps, real thumbnails
+            response["segments"] = job.results
+        else:
+            # Free tier — blurred thumbnails, hidden timestamps, show segment count
+            locked_segments = []
+            for seg in job.results:
+                locked_segments.append({
+                    "start": None,
+                    "end": None,
+                    "duration": round(seg["end"] - seg["start"]),
+                    "confidence": seg["confidence"],
+                    "thumbnail": seg.get("blurred_thumbnail", seg["thumbnail"]),
+                })
+            response["segments"] = locked_segments
+            response["total_segments"] = len(job.results)
+            response["total_screen_time"] = round(sum(s["end"] - s["start"] for s in job.results))
     elif job.status == "error":
         response["error"] = job.error
 
@@ -103,6 +120,53 @@ async def get_thumbnail(job_id: str, path: str):
     if not file_path.exists():
         return JSONResponse({"error": "File not found"}, status_code=404)
     return FileResponse(str(file_path))
+
+
+@app.post("/api/unlock/{job_id}")
+async def unlock_job(job_id: str):
+    """Unlock a job — reveals timestamps and generates downloadable clips.
+    In production, this would verify payment first.
+    """
+    if job_id not in jobs:
+        return JSONResponse({"error": "Job not found"}, status_code=404)
+
+    job = jobs[job_id]
+    if job.status != "done":
+        return JSONResponse({"error": "Job not complete yet"}, status_code=400)
+
+    if job.unlocked:
+        return {"status": "already_unlocked"}
+
+    # TODO: In production, verify payment (Stripe, etc.) here before unlocking
+
+    # Cut clips from the video
+    if job.video_path and os.path.exists(job.video_path):
+        clip_paths = cut_clips(job.video_path, job.results, job.work_dir)
+        if clip_paths:
+            zip_path = os.path.join(job.work_dir, "clips.zip")
+            create_clips_zip(clip_paths, zip_path)
+
+    job.unlocked = True
+    return {"status": "unlocked"}
+
+
+@app.get("/api/download/{job_id}")
+async def download_clips(job_id: str):
+    """Download the clips ZIP for an unlocked job."""
+    from fastapi.responses import FileResponse
+
+    if job_id not in jobs:
+        return JSONResponse({"error": "Job not found"}, status_code=404)
+
+    job = jobs[job_id]
+    if not job.unlocked:
+        return JSONResponse({"error": "Job not unlocked. Please unlock first."}, status_code=403)
+
+    zip_path = os.path.join(job.work_dir, "clips.zip")
+    if not os.path.exists(zip_path):
+        return JSONResponse({"error": "Clips not available"}, status_code=404)
+
+    return FileResponse(zip_path, media_type="application/zip", filename="face_finder_clips.zip")
 
 
 @app.delete("/api/cleanup/{job_id}")

@@ -7,12 +7,30 @@
     <script src="https://cdn.tailwindcss.com"></script>
     <style>
         .timeline-bar { position: relative; height: 24px; background: #1e293b; border-radius: 12px; overflow: hidden; }
-        .timeline-segment { position: absolute; height: 100%; background: #22c55e; opacity: 0.8; border-radius: 4px; min-width: 4px; }
-        .timeline-segment:hover { opacity: 1; }
+        .timeline-segment { position: absolute; height: 100%; border-radius: 4px; min-width: 4px; }
+        .timeline-segment.locked { background: #475569; opacity: 0.6; }
+        .timeline-segment.unlocked { background: #22c55e; opacity: 0.8; }
+        .timeline-segment.unlocked:hover { opacity: 1; }
         .drop-zone { border: 2px dashed #475569; transition: all 0.2s; }
         .drop-zone.dragover { border-color: #22c55e; background: rgba(34, 197, 94, 0.05); }
         .pulse { animation: pulse 2s ease-in-out infinite; }
         @keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.5; } }
+        .locked-card { position: relative; overflow: hidden; }
+        .locked-card .lock-overlay {
+            position: absolute; inset: 0;
+            background: rgba(0,0,0,0.3);
+            backdrop-filter: blur(2px);
+            display: flex; align-items: center; justify-content: center;
+            border-radius: 0.5rem;
+            opacity: 0; transition: opacity 0.2s;
+        }
+        .locked-card:hover .lock-overlay { opacity: 1; }
+        .shimmer {
+            background: linear-gradient(90deg, transparent 0%, rgba(255,255,255,0.05) 50%, transparent 100%);
+            background-size: 200% 100%;
+            animation: shimmer 2s infinite;
+        }
+        @keyframes shimmer { 0% { background-position: -200% 0; } 100% { background-position: 200% 0; } }
     </style>
 </head>
 <body class="bg-gray-950 text-white min-h-screen">
@@ -25,7 +43,6 @@
 
         <!-- Upload Form -->
         <div id="form-section" class="space-y-6">
-            <!-- Photo Upload -->
             <div>
                 <label class="block text-sm font-medium text-gray-300 mb-2">Reference Photo</label>
                 <div id="drop-zone" class="drop-zone rounded-xl p-8 text-center cursor-pointer"
@@ -45,7 +62,6 @@
                 <input type="file" id="photo-input" accept="image/*" class="hidden" />
             </div>
 
-            <!-- YouTube URL -->
             <div>
                 <label class="block text-sm font-medium text-gray-300 mb-2">YouTube URL</label>
                 <input type="text" id="youtube-url"
@@ -53,7 +69,6 @@
                        class="w-full px-4 py-3 bg-gray-900 border border-gray-700 rounded-xl text-white placeholder-gray-500 focus:outline-none focus:border-green-500 focus:ring-1 focus:ring-green-500" />
             </div>
 
-            <!-- Submit -->
             <button id="scan-btn" onclick="startScan()"
                     class="w-full py-3 bg-green-600 hover:bg-green-500 disabled:bg-gray-700 disabled:text-gray-500 rounded-xl font-semibold text-lg transition-colors"
                     disabled>
@@ -78,11 +93,12 @@
         <!-- Results Section -->
         <div id="results-section" class="hidden mt-8">
             <div class="bg-gray-900 rounded-xl p-6 border border-gray-800">
-                <h2 class="text-xl font-bold mb-4" id="results-title"></h2>
+                <h2 class="text-xl font-bold mb-1" id="results-title"></h2>
+                <p class="text-gray-500 text-sm mb-5" id="results-subtitle"></p>
 
                 <!-- Timeline -->
                 <div id="timeline-container" class="mb-6">
-                    <p class="text-gray-500 text-xs mb-2">Video Timeline (green = person detected)</p>
+                    <p class="text-gray-500 text-xs mb-2">Video Timeline</p>
                     <div id="timeline" class="timeline-bar"></div>
                     <div class="flex justify-between text-gray-600 text-xs mt-1">
                         <span>0:00</span>
@@ -92,6 +108,33 @@
 
                 <!-- Segment List -->
                 <div id="segments-list" class="space-y-3"></div>
+            </div>
+
+            <!-- Unlock CTA (shown when locked) -->
+            <div id="unlock-section" class="hidden mt-6">
+                <div class="bg-gradient-to-r from-green-900/40 to-emerald-900/40 border border-green-800/50 rounded-xl p-6 text-center">
+                    <svg class="mx-auto h-10 w-10 text-green-400 mb-3" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z"/>
+                    </svg>
+                    <h3 class="text-lg font-bold text-white mb-1">Unlock Full Results</h3>
+                    <p class="text-gray-400 text-sm mb-4">Get exact timestamps, clear previews, and download all clips as a ZIP.</p>
+                    <div id="unlock-stats" class="flex justify-center gap-6 mb-5"></div>
+                    <button id="unlock-btn" onclick="unlockResults()"
+                            class="px-8 py-3 bg-green-600 hover:bg-green-500 rounded-xl font-semibold text-lg transition-colors">
+                        Unlock &amp; Download Clips
+                    </button>
+                    <p class="text-gray-600 text-xs mt-3">Payment integration coming soon. Currently free during beta!</p>
+                </div>
+            </div>
+
+            <!-- Download Section (shown after unlock) -->
+            <div id="download-section" class="hidden mt-6">
+                <a id="download-btn" class="flex items-center justify-center gap-2 w-full py-3 bg-green-600 hover:bg-green-500 rounded-xl font-semibold text-lg transition-colors text-white no-underline">
+                    <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 10v6m0 0l-3-3m3 3l3-3m2 8H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/>
+                    </svg>
+                    <span>Download All Clips (ZIP)</span>
+                </a>
             </div>
 
             <!-- New Scan -->
@@ -112,8 +155,22 @@
         </div>
     </div>
 
-    <!-- Segment card template (hidden) -->
-    <template id="segment-card-template">
+    <!-- Locked segment card template -->
+    <template id="locked-card-template">
+        <div class="locked-card flex items-center gap-4 p-3 bg-gray-800 rounded-lg">
+            <img class="w-28 h-16 object-cover rounded segment-thumb" alt="Blurred preview" />
+            <div class="flex-1 min-w-0">
+                <div class="font-medium text-gray-500 segment-time"></div>
+                <div class="text-gray-600 text-sm segment-meta"></div>
+            </div>
+            <svg class="w-5 h-5 text-gray-600 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z"/>
+            </svg>
+        </div>
+    </template>
+
+    <!-- Unlocked segment card template -->
+    <template id="unlocked-card-template">
         <a class="flex items-center gap-4 p-3 bg-gray-800 hover:bg-gray-750 rounded-lg transition-colors group cursor-pointer block" target="_blank">
             <img class="w-28 h-16 object-cover rounded segment-thumb" alt="Frame thumbnail" />
             <div class="flex-1 min-w-0">
@@ -130,22 +187,22 @@
         let selectedFile = null;
         let currentJobId = null;
         let youtubeUrl = '';
+        let isUnlocked = false;
 
         // Drag & drop
         const dropZone = document.getElementById('drop-zone');
         const photoInput = document.getElementById('photo-input');
 
-        ['dragenter', 'dragover'].forEach(e => {
-            dropZone.addEventListener(e, (ev) => { ev.preventDefault(); dropZone.classList.add('dragover'); });
+        ['dragenter', 'dragover'].forEach(function(e) {
+            dropZone.addEventListener(e, function(ev) { ev.preventDefault(); dropZone.classList.add('dragover'); });
         });
-        ['dragleave', 'drop'].forEach(e => {
-            dropZone.addEventListener(e, (ev) => { ev.preventDefault(); dropZone.classList.remove('dragover'); });
+        ['dragleave', 'drop'].forEach(function(e) {
+            dropZone.addEventListener(e, function(ev) { ev.preventDefault(); dropZone.classList.remove('dragover'); });
         });
-        dropZone.addEventListener('drop', (e) => {
-            const files = e.dataTransfer.files;
-            if (files.length) handleFile(files[0]);
+        dropZone.addEventListener('drop', function(e) {
+            if (e.dataTransfer.files.length) handleFile(e.dataTransfer.files[0]);
         });
-        photoInput.addEventListener('change', (e) => {
+        photoInput.addEventListener('change', function(e) {
             if (e.target.files.length) handleFile(e.target.files[0]);
         });
         document.getElementById('youtube-url').addEventListener('input', checkReady);
@@ -153,8 +210,8 @@
         function handleFile(file) {
             if (!file.type.startsWith('image/')) return;
             selectedFile = file;
-            const reader = new FileReader();
-            reader.onload = (e) => {
+            var reader = new FileReader();
+            reader.onload = function(e) {
                 document.getElementById('preview-img').src = e.target.result;
                 document.getElementById('preview-name').textContent = file.name;
                 document.getElementById('drop-placeholder').classList.add('hidden');
@@ -165,14 +222,13 @@
         }
 
         function checkReady() {
-            const url = document.getElementById('youtube-url').value.trim();
-            const btn = document.getElementById('scan-btn');
-            btn.disabled = !(selectedFile && (url.includes('youtube.com') || url.includes('youtu.be')));
+            var url = document.getElementById('youtube-url').value.trim();
+            document.getElementById('scan-btn').disabled = !(selectedFile && (url.includes('youtube.com') || url.includes('youtu.be')));
         }
 
         async function startScan() {
             youtubeUrl = document.getElementById('youtube-url').value.trim();
-            const formData = new FormData();
+            var formData = new FormData();
             formData.append('photo', selectedFile);
             formData.append('youtube_url', youtubeUrl);
 
@@ -182,10 +238,11 @@
             document.getElementById('error-section').classList.add('hidden');
 
             try {
-                const res = await fetch('/api/scan', { method: 'POST', body: formData });
-                const data = await res.json();
+                var res = await fetch('/api/scan', { method: 'POST', body: formData });
+                var data = await res.json();
                 if (data.error) throw new Error(data.error);
                 currentJobId = data.job_id;
+                isUnlocked = false;
                 pollStatus();
             } catch (e) {
                 showError(e.message);
@@ -194,10 +251,10 @@
 
         async function pollStatus() {
             try {
-                const res = await fetch('/api/status/${currentJobId}'.replace('${currentJobId}', currentJobId));
-                const data = await res.json();
+                var res = await fetch('/api/status/' + currentJobId);
+                var data = await res.json();
 
-                const statusMap = {
+                var statusMap = {
                     'pending': 'Queued...',
                     'downloading': 'Downloading video...',
                     'extracting': 'Extracting frames...',
@@ -211,7 +268,8 @@
                 document.getElementById('progress-message').textContent = data.message || '';
 
                 if (data.status === 'done') {
-                    showResults(data.segments);
+                    isUnlocked = data.unlocked;
+                    showResults(data);
                 } else if (data.status === 'error') {
                     showError(data.error || data.message);
                 } else {
@@ -223,71 +281,170 @@
         }
 
         function formatTime(sec) {
-            const m = Math.floor(sec / 60);
-            const s = Math.floor(sec % 60);
+            var m = Math.floor(sec / 60);
+            var s = Math.floor(sec % 60);
             return m + ':' + s.toString().padStart(2, '0');
         }
 
         function getYoutubeTimestampUrl(sec) {
-            let videoId = '';
+            var videoId = '';
             try {
-                const url = new URL(youtubeUrl);
+                var url = new URL(youtubeUrl);
                 videoId = url.searchParams.get('v') || url.pathname.split('/').pop();
-            } catch {
+            } catch (e) {
                 return youtubeUrl;
             }
             return 'https://www.youtube.com/watch?v=' + videoId + '&t=' + Math.floor(sec);
         }
 
-        function showResults(segments) {
+        function showResults(data) {
+            var segments = data.segments;
             document.getElementById('progress-section').classList.add('hidden');
             document.getElementById('results-section').classList.remove('hidden');
 
-            const title = document.getElementById('results-title');
-            const list = document.getElementById('segments-list');
-            const timeline = document.getElementById('timeline');
+            var title = document.getElementById('results-title');
+            var subtitle = document.getElementById('results-subtitle');
+            var list = document.getElementById('segments-list');
+            var timeline = document.getElementById('timeline');
 
-            // Clear previous results
+            // Clear previous
             while (list.firstChild) list.removeChild(list.firstChild);
             while (timeline.firstChild) timeline.removeChild(timeline.firstChild);
 
             if (!segments || segments.length === 0) {
                 title.textContent = 'No matches found';
+                subtitle.textContent = '';
                 document.getElementById('timeline-container').classList.add('hidden');
-                const msg = document.createElement('p');
+                document.getElementById('unlock-section').classList.add('hidden');
+                document.getElementById('download-section').classList.add('hidden');
+                var msg = document.createElement('p');
                 msg.className = 'text-gray-400';
                 msg.textContent = 'The person was not detected in this video. Try a different photo or video.';
                 list.appendChild(msg);
                 return;
             }
 
-            title.textContent = 'Found in ' + segments.length + ' segment' + (segments.length > 1 ? 's' : '');
+            var segCount = data.total_segments || segments.length;
+            title.textContent = 'Found in ' + segCount + ' segment' + (segCount > 1 ? 's' : '');
+
+            if (isUnlocked) {
+                subtitle.textContent = 'Click any segment to jump to that moment on YouTube.';
+                document.getElementById('unlock-section').classList.add('hidden');
+                document.getElementById('download-section').classList.remove('hidden');
+                document.getElementById('download-btn').href = '/api/download/' + currentJobId;
+                showUnlockedResults(segments, timeline, list);
+            } else {
+                var totalTime = data.total_screen_time || 0;
+                subtitle.textContent = 'Total screen time: ~' + totalTime + 's. Unlock to see exact timestamps and download clips.';
+                document.getElementById('unlock-section').classList.remove('hidden');
+                document.getElementById('download-section').classList.add('hidden');
+                showLockedResults(segments, timeline, list, data);
+            }
+        }
+
+        function showLockedResults(segments, timeline, list, data) {
             document.getElementById('timeline-container').classList.remove('hidden');
 
-            // Timeline
-            const maxTime = Math.max(...segments.map(function(s) { return s.end; }));
+            // Build unlock stats
+            var statsEl = document.getElementById('unlock-stats');
+            while (statsEl.firstChild) statsEl.removeChild(statsEl.firstChild);
+
+            var segStat = document.createElement('div');
+            segStat.className = 'text-center';
+            var segNum = document.createElement('div');
+            segNum.className = 'text-2xl font-bold text-green-400';
+            segNum.textContent = (data.total_segments || segments.length).toString();
+            var segLabel = document.createElement('div');
+            segLabel.className = 'text-gray-500 text-xs';
+            segLabel.textContent = 'Segments Found';
+            segStat.appendChild(segNum);
+            segStat.appendChild(segLabel);
+            statsEl.appendChild(segStat);
+
+            var timeStat = document.createElement('div');
+            timeStat.className = 'text-center';
+            var timeNum = document.createElement('div');
+            timeNum.className = 'text-2xl font-bold text-green-400';
+            timeNum.textContent = '~' + (data.total_screen_time || 0) + 's';
+            var timeLabel = document.createElement('div');
+            timeLabel.className = 'text-gray-500 text-xs';
+            timeLabel.textContent = 'Screen Time';
+            timeStat.appendChild(timeNum);
+            timeStat.appendChild(timeLabel);
+            statsEl.appendChild(timeStat);
+
+            var clipStat = document.createElement('div');
+            clipStat.className = 'text-center';
+            var clipNum = document.createElement('div');
+            clipNum.className = 'text-2xl font-bold text-green-400';
+            clipNum.textContent = (data.total_segments || segments.length).toString();
+            var clipLabel = document.createElement('div');
+            clipLabel.className = 'text-gray-500 text-xs';
+            clipLabel.textContent = 'Video Clips';
+            clipStat.appendChild(clipNum);
+            clipStat.appendChild(clipLabel);
+            statsEl.appendChild(clipStat);
+
+            // Fake timeline (we don't know real times, just show evenly spaced segments)
+            var count = segments.length;
+            var totalTime = 0;
+            segments.forEach(function(seg) { totalTime += (seg.duration || 5); });
+            var fakeMax = totalTime * 4; // rough estimate
+            document.getElementById('timeline-duration').textContent = '?:??';
+            var offset = 0;
+            segments.forEach(function(seg) {
+                var dur = seg.duration || 5;
+                var left = (offset / fakeMax) * 100;
+                var width = Math.max((dur / fakeMax) * 100, 2);
+                var div = document.createElement('div');
+                div.className = 'timeline-segment locked shimmer';
+                div.style.left = left + '%';
+                div.style.width = width + '%';
+                div.title = 'Unlock to see timestamp';
+                timeline.appendChild(div);
+                offset += dur + (fakeMax - totalTime) / (count + 1);
+            });
+
+            // Locked cards
+            var template = document.getElementById('locked-card-template');
+            segments.forEach(function(seg, i) {
+                var clone = template.content.cloneNode(true);
+                var thumbUrl = '/api/thumbnail/' + currentJobId + seg.thumbnail;
+                var card = clone.querySelector('.locked-card');
+                card.querySelector('.segment-thumb').src = thumbUrl;
+                card.querySelector('.segment-thumb').onerror = function() { this.style.display = 'none'; };
+                card.querySelector('.segment-time').textContent = '?:?? \u2014 ?:??';
+                var confidence = Math.round(seg.confidence * 100);
+                card.querySelector('.segment-meta').textContent = (seg.duration || '?') + 's \u00b7 ' + confidence + '% match';
+                list.appendChild(clone);
+            });
+        }
+
+        function showUnlockedResults(segments, timeline, list) {
+            document.getElementById('timeline-container').classList.remove('hidden');
+
+            var maxTime = Math.max.apply(null, segments.map(function(s) { return s.end; }));
             document.getElementById('timeline-duration').textContent = formatTime(maxTime);
 
             segments.forEach(function(seg) {
-                const left = (seg.start / maxTime) * 100;
-                const width = Math.max(((seg.end - seg.start) / maxTime) * 100, 1);
-                const div = document.createElement('div');
-                div.className = 'timeline-segment';
+                var left = (seg.start / maxTime) * 100;
+                var width = Math.max(((seg.end - seg.start) / maxTime) * 100, 1);
+                var div = document.createElement('div');
+                div.className = 'timeline-segment unlocked';
                 div.style.left = left + '%';
                 div.style.width = width + '%';
                 div.title = formatTime(seg.start) + ' - ' + formatTime(seg.end);
                 timeline.appendChild(div);
             });
 
-            // Segment cards using template
-            const template = document.getElementById('segment-card-template');
+            var template = document.getElementById('unlocked-card-template');
             segments.forEach(function(seg) {
-                const clone = template.content.cloneNode(true);
-                const card = clone.querySelector('a');
-                const thumbUrl = '/api/thumbnail/' + currentJobId + seg.thumbnail;
-                const ytUrl = getYoutubeTimestampUrl(seg.start);
-                const duration = seg.end - seg.start;
-                const confidence = Math.round(seg.confidence * 100);
+                var clone = template.content.cloneNode(true);
+                var card = clone.querySelector('a');
+                var thumbUrl = '/api/thumbnail/' + currentJobId + seg.thumbnail;
+                var ytUrl = getYoutubeTimestampUrl(seg.start);
+                var duration = seg.end - seg.start;
+                var confidence = Math.round(seg.confidence * 100);
 
                 card.href = ytUrl;
                 card.querySelector('.segment-thumb').src = thumbUrl;
@@ -296,6 +453,28 @@
                 card.querySelector('.segment-meta').textContent = Math.round(duration) + 's \u00b7 ' + confidence + '% confidence';
                 list.appendChild(clone);
             });
+        }
+
+        async function unlockResults() {
+            var btn = document.getElementById('unlock-btn');
+            btn.disabled = true;
+            btn.textContent = 'Unlocking...';
+
+            try {
+                var res = await fetch('/api/unlock/' + currentJobId, { method: 'POST' });
+                var data = await res.json();
+                if (data.error) throw new Error(data.error);
+
+                // Re-fetch results (now unlocked)
+                isUnlocked = true;
+                var statusRes = await fetch('/api/status/' + currentJobId);
+                var statusData = await statusRes.json();
+                showResults(statusData);
+            } catch (e) {
+                btn.disabled = false;
+                btn.textContent = 'Unlock & Download Clips';
+                showError(e.message);
+            }
         }
 
         function showError(msg) {
@@ -310,6 +489,7 @@
             }
             currentJobId = null;
             selectedFile = null;
+            isUnlocked = false;
             document.getElementById('photo-input').value = '';
             document.getElementById('youtube-url').value = '';
             document.getElementById('drop-placeholder').classList.remove('hidden');
