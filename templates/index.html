@@ -1,0 +1,325 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>YouTube Face Finder</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        .timeline-bar { position: relative; height: 24px; background: #1e293b; border-radius: 12px; overflow: hidden; }
+        .timeline-segment { position: absolute; height: 100%; background: #22c55e; opacity: 0.8; border-radius: 4px; min-width: 4px; }
+        .timeline-segment:hover { opacity: 1; }
+        .drop-zone { border: 2px dashed #475569; transition: all 0.2s; }
+        .drop-zone.dragover { border-color: #22c55e; background: rgba(34, 197, 94, 0.05); }
+        .pulse { animation: pulse 2s ease-in-out infinite; }
+        @keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.5; } }
+    </style>
+</head>
+<body class="bg-gray-950 text-white min-h-screen">
+    <div class="max-w-3xl mx-auto px-4 py-12">
+        <!-- Header -->
+        <div class="text-center mb-10">
+            <h1 class="text-4xl font-bold mb-2">YouTube Face Finder</h1>
+            <p class="text-gray-400">Upload a photo, paste a YouTube link, find every moment they appear.</p>
+        </div>
+
+        <!-- Upload Form -->
+        <div id="form-section" class="space-y-6">
+            <!-- Photo Upload -->
+            <div>
+                <label class="block text-sm font-medium text-gray-300 mb-2">Reference Photo</label>
+                <div id="drop-zone" class="drop-zone rounded-xl p-8 text-center cursor-pointer"
+                     onclick="document.getElementById('photo-input').click()">
+                    <div id="drop-placeholder">
+                        <svg class="mx-auto h-12 w-12 text-gray-500 mb-3" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z"/>
+                        </svg>
+                        <p class="text-gray-400">Drop a photo here or <span class="text-green-400 underline">browse</span></p>
+                        <p class="text-gray-600 text-xs mt-1">Clear face photo works best</p>
+                    </div>
+                    <div id="drop-preview" class="hidden">
+                        <img id="preview-img" class="mx-auto h-32 rounded-lg object-cover" />
+                        <p id="preview-name" class="text-gray-400 text-sm mt-2"></p>
+                    </div>
+                </div>
+                <input type="file" id="photo-input" accept="image/*" class="hidden" />
+            </div>
+
+            <!-- YouTube URL -->
+            <div>
+                <label class="block text-sm font-medium text-gray-300 mb-2">YouTube URL</label>
+                <input type="text" id="youtube-url"
+                       placeholder="https://www.youtube.com/watch?v=..."
+                       class="w-full px-4 py-3 bg-gray-900 border border-gray-700 rounded-xl text-white placeholder-gray-500 focus:outline-none focus:border-green-500 focus:ring-1 focus:ring-green-500" />
+            </div>
+
+            <!-- Submit -->
+            <button id="scan-btn" onclick="startScan()"
+                    class="w-full py-3 bg-green-600 hover:bg-green-500 disabled:bg-gray-700 disabled:text-gray-500 rounded-xl font-semibold text-lg transition-colors"
+                    disabled>
+                Find This Person
+            </button>
+        </div>
+
+        <!-- Progress Section -->
+        <div id="progress-section" class="hidden mt-8">
+            <div class="bg-gray-900 rounded-xl p-6 border border-gray-800">
+                <div class="flex items-center justify-between mb-3">
+                    <span id="progress-status" class="text-green-400 font-medium pulse">Downloading...</span>
+                    <span id="progress-pct" class="text-gray-400 text-sm">0%</span>
+                </div>
+                <div class="w-full bg-gray-800 rounded-full h-3">
+                    <div id="progress-bar" class="bg-green-500 h-3 rounded-full transition-all duration-300" style="width: 0%"></div>
+                </div>
+                <p id="progress-message" class="text-gray-500 text-sm mt-2"></p>
+            </div>
+        </div>
+
+        <!-- Results Section -->
+        <div id="results-section" class="hidden mt-8">
+            <div class="bg-gray-900 rounded-xl p-6 border border-gray-800">
+                <h2 class="text-xl font-bold mb-4" id="results-title"></h2>
+
+                <!-- Timeline -->
+                <div id="timeline-container" class="mb-6">
+                    <p class="text-gray-500 text-xs mb-2">Video Timeline (green = person detected)</p>
+                    <div id="timeline" class="timeline-bar"></div>
+                    <div class="flex justify-between text-gray-600 text-xs mt-1">
+                        <span>0:00</span>
+                        <span id="timeline-duration"></span>
+                    </div>
+                </div>
+
+                <!-- Segment List -->
+                <div id="segments-list" class="space-y-3"></div>
+            </div>
+
+            <!-- New Scan -->
+            <button onclick="resetForm()" class="w-full mt-4 py-3 bg-gray-800 hover:bg-gray-700 rounded-xl font-medium transition-colors">
+                New Scan
+            </button>
+        </div>
+
+        <!-- Error Section -->
+        <div id="error-section" class="hidden mt-8">
+            <div class="bg-red-950 border border-red-800 rounded-xl p-6">
+                <p class="text-red-400 font-medium">Something went wrong</p>
+                <p id="error-message" class="text-red-300 text-sm mt-1"></p>
+            </div>
+            <button onclick="resetForm()" class="w-full mt-4 py-3 bg-gray-800 hover:bg-gray-700 rounded-xl font-medium transition-colors">
+                Try Again
+            </button>
+        </div>
+    </div>
+
+    <!-- Segment card template (hidden) -->
+    <template id="segment-card-template">
+        <a class="flex items-center gap-4 p-3 bg-gray-800 hover:bg-gray-750 rounded-lg transition-colors group cursor-pointer block" target="_blank">
+            <img class="w-28 h-16 object-cover rounded segment-thumb" alt="Frame thumbnail" />
+            <div class="flex-1 min-w-0">
+                <div class="font-medium text-white group-hover:text-green-400 transition-colors segment-time"></div>
+                <div class="text-gray-500 text-sm segment-meta"></div>
+            </div>
+            <svg class="w-5 h-5 text-gray-600 group-hover:text-green-400 transition-colors flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 6H6a2 2 0 00-2 2v10a2 2 0 002 2h10a2 2 0 002-2v-4M14 4h6m0 0v6m0-6L10 14"/>
+            </svg>
+        </a>
+    </template>
+
+    <script>
+        let selectedFile = null;
+        let currentJobId = null;
+        let youtubeUrl = '';
+
+        // Drag & drop
+        const dropZone = document.getElementById('drop-zone');
+        const photoInput = document.getElementById('photo-input');
+
+        ['dragenter', 'dragover'].forEach(e => {
+            dropZone.addEventListener(e, (ev) => { ev.preventDefault(); dropZone.classList.add('dragover'); });
+        });
+        ['dragleave', 'drop'].forEach(e => {
+            dropZone.addEventListener(e, (ev) => { ev.preventDefault(); dropZone.classList.remove('dragover'); });
+        });
+        dropZone.addEventListener('drop', (e) => {
+            const files = e.dataTransfer.files;
+            if (files.length) handleFile(files[0]);
+        });
+        photoInput.addEventListener('change', (e) => {
+            if (e.target.files.length) handleFile(e.target.files[0]);
+        });
+        document.getElementById('youtube-url').addEventListener('input', checkReady);
+
+        function handleFile(file) {
+            if (!file.type.startsWith('image/')) return;
+            selectedFile = file;
+            const reader = new FileReader();
+            reader.onload = (e) => {
+                document.getElementById('preview-img').src = e.target.result;
+                document.getElementById('preview-name').textContent = file.name;
+                document.getElementById('drop-placeholder').classList.add('hidden');
+                document.getElementById('drop-preview').classList.remove('hidden');
+            };
+            reader.readAsDataURL(file);
+            checkReady();
+        }
+
+        function checkReady() {
+            const url = document.getElementById('youtube-url').value.trim();
+            const btn = document.getElementById('scan-btn');
+            btn.disabled = !(selectedFile && (url.includes('youtube.com') || url.includes('youtu.be')));
+        }
+
+        async function startScan() {
+            youtubeUrl = document.getElementById('youtube-url').value.trim();
+            const formData = new FormData();
+            formData.append('photo', selectedFile);
+            formData.append('youtube_url', youtubeUrl);
+
+            document.getElementById('form-section').classList.add('hidden');
+            document.getElementById('progress-section').classList.remove('hidden');
+            document.getElementById('results-section').classList.add('hidden');
+            document.getElementById('error-section').classList.add('hidden');
+
+            try {
+                const res = await fetch('/api/scan', { method: 'POST', body: formData });
+                const data = await res.json();
+                if (data.error) throw new Error(data.error);
+                currentJobId = data.job_id;
+                pollStatus();
+            } catch (e) {
+                showError(e.message);
+            }
+        }
+
+        async function pollStatus() {
+            try {
+                const res = await fetch('/api/status/${currentJobId}'.replace('${currentJobId}', currentJobId));
+                const data = await res.json();
+
+                const statusMap = {
+                    'pending': 'Queued...',
+                    'downloading': 'Downloading video...',
+                    'extracting': 'Extracting frames...',
+                    'analyzing': 'Analyzing faces...',
+                    'done': 'Complete!',
+                    'error': 'Error',
+                };
+                document.getElementById('progress-status').textContent = statusMap[data.status] || data.status;
+                document.getElementById('progress-pct').textContent = Math.round(data.progress) + '%';
+                document.getElementById('progress-bar').style.width = data.progress + '%';
+                document.getElementById('progress-message').textContent = data.message || '';
+
+                if (data.status === 'done') {
+                    showResults(data.segments);
+                } else if (data.status === 'error') {
+                    showError(data.error || data.message);
+                } else {
+                    setTimeout(pollStatus, 1000);
+                }
+            } catch (e) {
+                showError(e.message);
+            }
+        }
+
+        function formatTime(sec) {
+            const m = Math.floor(sec / 60);
+            const s = Math.floor(sec % 60);
+            return m + ':' + s.toString().padStart(2, '0');
+        }
+
+        function getYoutubeTimestampUrl(sec) {
+            let videoId = '';
+            try {
+                const url = new URL(youtubeUrl);
+                videoId = url.searchParams.get('v') || url.pathname.split('/').pop();
+            } catch {
+                return youtubeUrl;
+            }
+            return 'https://www.youtube.com/watch?v=' + videoId + '&t=' + Math.floor(sec);
+        }
+
+        function showResults(segments) {
+            document.getElementById('progress-section').classList.add('hidden');
+            document.getElementById('results-section').classList.remove('hidden');
+
+            const title = document.getElementById('results-title');
+            const list = document.getElementById('segments-list');
+            const timeline = document.getElementById('timeline');
+
+            // Clear previous results
+            while (list.firstChild) list.removeChild(list.firstChild);
+            while (timeline.firstChild) timeline.removeChild(timeline.firstChild);
+
+            if (!segments || segments.length === 0) {
+                title.textContent = 'No matches found';
+                document.getElementById('timeline-container').classList.add('hidden');
+                const msg = document.createElement('p');
+                msg.className = 'text-gray-400';
+                msg.textContent = 'The person was not detected in this video. Try a different photo or video.';
+                list.appendChild(msg);
+                return;
+            }
+
+            title.textContent = 'Found in ' + segments.length + ' segment' + (segments.length > 1 ? 's' : '');
+            document.getElementById('timeline-container').classList.remove('hidden');
+
+            // Timeline
+            const maxTime = Math.max(...segments.map(function(s) { return s.end; }));
+            document.getElementById('timeline-duration').textContent = formatTime(maxTime);
+
+            segments.forEach(function(seg) {
+                const left = (seg.start / maxTime) * 100;
+                const width = Math.max(((seg.end - seg.start) / maxTime) * 100, 1);
+                const div = document.createElement('div');
+                div.className = 'timeline-segment';
+                div.style.left = left + '%';
+                div.style.width = width + '%';
+                div.title = formatTime(seg.start) + ' - ' + formatTime(seg.end);
+                timeline.appendChild(div);
+            });
+
+            // Segment cards using template
+            const template = document.getElementById('segment-card-template');
+            segments.forEach(function(seg) {
+                const clone = template.content.cloneNode(true);
+                const card = clone.querySelector('a');
+                const thumbUrl = '/api/thumbnail/' + currentJobId + seg.thumbnail;
+                const ytUrl = getYoutubeTimestampUrl(seg.start);
+                const duration = seg.end - seg.start;
+                const confidence = Math.round(seg.confidence * 100);
+
+                card.href = ytUrl;
+                card.querySelector('.segment-thumb').src = thumbUrl;
+                card.querySelector('.segment-thumb').onerror = function() { this.style.display = 'none'; };
+                card.querySelector('.segment-time').textContent = formatTime(seg.start) + ' \u2014 ' + formatTime(seg.end);
+                card.querySelector('.segment-meta').textContent = Math.round(duration) + 's \u00b7 ' + confidence + '% confidence';
+                list.appendChild(clone);
+            });
+        }
+
+        function showError(msg) {
+            document.getElementById('progress-section').classList.add('hidden');
+            document.getElementById('error-section').classList.remove('hidden');
+            document.getElementById('error-message').textContent = msg;
+        }
+
+        function resetForm() {
+            if (currentJobId) {
+                fetch('/api/cleanup/' + currentJobId, { method: 'DELETE' }).catch(function() {});
+            }
+            currentJobId = null;
+            selectedFile = null;
+            document.getElementById('photo-input').value = '';
+            document.getElementById('youtube-url').value = '';
+            document.getElementById('drop-placeholder').classList.remove('hidden');
+            document.getElementById('drop-preview').classList.add('hidden');
+            document.getElementById('form-section').classList.remove('hidden');
+            document.getElementById('progress-section').classList.add('hidden');
+            document.getElementById('results-section').classList.add('hidden');
+            document.getElementById('error-section').classList.add('hidden');
+            document.getElementById('scan-btn').disabled = true;
+        }
+    </script>
+</body>
+</html>

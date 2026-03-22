@@ -1,0 +1,10 @@
+fastapi
+uvicorn
+python-multipart
+yt-dlp
+opencv-python-headless
+numpy
+aiofiles
+jinja2
+insightface
+onnxruntime
